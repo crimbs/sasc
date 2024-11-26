@@ -1,0 +1,267 @@
+---
+title: "Cracking Substitution Ciphers with Simulated Annealing"
+date: "2024-11-28"
+author:
+  - name: Christian L. Hines
+    email: chines@turing.ac.uk
+    affiliation: 
+      - name: The Alan Turing Institute
+        city: London
+        url: https://www.turing.ac.uk/
+default: html
+bibliography: refs.bib
+---
+
+## Introduction
+
+The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is a variant of the Metropolis--Hastings algorithm which is designed to find the global optimum of black-box functions. The algorithm inspired by the physical process of annealing, where a material is heated and then slowly cooled to reach a low-energy, stable state.
+
+Here we provide a pure Python implmentation of simulated annealing algorithm.
+
+```{python}
+import abc
+import collections
+import dataclasses
+import math
+import pathlib
+import random
+import textwrap
+import typing
+
+T = typing.TypeVar("T")
+
+
+class Distribution(abc.ABC):
+    "Abstract base class for probability distributions."
+
+    @abc.abstractmethod
+    def sample(self, rng: random.Random) -> T:
+        "Generate a sample from the distribution using the provided seed."
+
+    @abc.abstractmethod
+    def log_prob(self, value: T) -> float:
+        "Calculate the log probability of a given value."
+
+    @abc.abstractmethod
+    def propose(self, value: T, rng: random.Random) -> T:
+        "Propose a new value based on the current value and a random seed."
+
+
+def simulated_annealing(
+    dist: Distribution,
+    rng: random.Random,
+    initial_temp: float = 1.0,
+    num_iters: int = 5_000,
+    cooling_rate: float = 0.999,
+    min_temp: float = 1e-10,
+):
+    "Find a value that maximizes the log probability of a given distribution."
+    # Initialize current solution and its log probability
+    solution = dist.sample(rng)
+    log_prob = dist.log_prob(solution)
+    temp = initial_temp
+
+    aux_data = {"temp": [],}
+    for i in range(num_iters):
+        # If temperature has cooled below the threshold, stop
+        if temp < min_temp:
+            break
+
+        # Propose a new candidate solution by perturbing the current solution
+        proposed_solution = dist.propose(solution, rng)
+        proposed_log_prob = dist.log_prob(proposed_solution)
+
+        # Compute the difference in log probabilities
+        delta_log_prob = proposed_log_prob - log_prob
+
+        # Calculate acceptance probability (avoiding overflow error)
+        try:
+            acceptance_prob = math.exp(delta_log_prob / temp)
+        except OverflowError:
+            acceptance_prob = 1.0
+
+        # Accept or reject the new solution based on the acceptance probability
+        if rng.random() < min(1, acceptance_prob):
+            log_prob = proposed_log_prob
+            solution = proposed_solution
+
+        # Update the temperature according to the cooling schedule
+        temp *= cooling_rate
+
+    return solution
+```
+
+## Cooling Schedule
+
+The rate at which the temperature changes over time is called the cooling schedule. In practice it is common to use an exponential cooling schedule of the form $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. Cooling too quickly means one can get stuck in a local maximum, but cooling too slowly just wastes time. The best cooling schedule is difficult to determine; this is one of the main drawbacks of simulated annealing.
+
+## Substitution Ciphers
+
+```{mermaid}
+graph TD
+    A1[A] --> B1[Q]
+    A2[B] --> B2[W]
+    A3[C] --> B3[E]
+    A4[D] --> B4[R]
+    A5[E] --> B5[T]
+    A6[F] --> B6[Y]
+    A7[G] --> B7[U]
+    A8[H] --> B8[I]
+    A9[I] --> B9[O]
+    A10[J] --> B10[P]
+    A11[K] --> B11[A]
+    A12[L] --> B12[S]
+    A13[M] --> B13[D]
+    A14[N] --> B14[F]
+    A15[O] --> B15[G]
+    A16[P] --> B16[H]
+    A17[Q] --> B17[J]
+    A18[R] --> B18[K]
+    A19[S] --> B19[L]
+    A20[T] --> B20[Z]
+    A21[U] --> B21[X]
+    A22[V] --> B22[C]
+    A23[W] --> B23[V]
+    A24[X] --> B24[B]
+    A25[Y] --> B25[N]
+    A26[Z] --> B26[M]
+```
+
+A substitution cipher takes each character (sometimes groups of characters) in a message and replaces it with a different character according to fixed rules. Every occurrence of one character will be substituted with the same replacement character.
+
+At first sight this might seem uncrackable by brute force – your key is one permutation of 28! (26 letters plus a period and space punctuation).
+
+This is a needle in an enormous haystack. If you could examine 1012 keys in a second (which is a generous overestimate), then it would still take you about a billion years to crack this code. Nevertheless, if you're sending sufficiently long (few paragraphs) of readable text data, this method is crackable in seconds using simulated annealing (or even just a stochastic hill climb).
+
+## Frequency analysis attack
+
+A frequency analysis attack involves looking at how many times each letter appears in the encrypted message, and using this information to crack the code. A letter that appears many times in a message is far more likely to be "T" than "Z", for example.
+
+```{python}
+def get_ngrams(text: str, n: int) -> list[str]:
+    "Generate n-grams using a sliding window."
+    if n <= 0:
+        raise ValueError("n must be a positive integer")
+    if len(text) < n:
+        return []
+    return [text[i : i + n] for i in range(len(text) - n + 1)]
+
+
+def sanitise(text: str, alphabet: str) -> str:
+    "Sanitise the text to include only valid characters and remove double spaces."
+    valid_chars = set(alphabet)
+    sanitised_text = "".join(
+        char if char in valid_chars else " " for char in text.upper()
+    )
+    return " ".join(sanitised_text.split())
+
+
+def get_ngram_freqs(text: str, ngram_weights: dict[int, float]) -> dict[str, float]:
+    "Generate empirical frequency distributions of n-grams from the text."
+    ngram_freqs = collections.defaultdict(float)
+    for n in ngram_weights.keys():
+        ngrams = get_ngrams(text, n)
+        counts = collections.Counter(ngrams)
+        total_count = sum(counts.values())
+        for ngram, count in counts.items():
+            ngram_freqs[ngram] += count / total_count
+    return dict(ngram_freqs)
+```
+
+```{python}
+@dataclasses.dataclass(frozen=True)
+class SubstitutionCipher(Distribution):
+    alphabet: str
+    ciphertext: str
+    ngram_freqs: dict[str, float]
+    ngram_weights: dict[int, float]
+
+    def sample(self, rng: random.Random) -> str:
+        return "".join(rng.sample(self.alphabet, len(self.alphabet)))
+
+    def log_prob(self, value: str) -> float:
+        decrypted_text = self.decrypt(value)
+
+        log_p = 0.0
+        for n, weight in self.ngram_weights.items():
+            ngram_counts = collections.Counter(get_ngrams(decrypted_text, n))
+            for ngram, count in ngram_counts.items():
+                freq = self.ngram_freqs.get(ngram, 1e-12)
+                log_p += weight * count * math.log(freq)
+
+        return log_p / len(decrypted_text)
+
+    def decrypt(self, value: str) -> str:
+        "Decrypt the ciphertext using the given key value and alphabet."
+        table = str.maketrans(value, self.alphabet)
+        return self.ciphertext.translate(table)
+
+    def propose(self, value: str, rng: random.Random) -> str:
+        "Propose an adjacent key value by swapping two random characters."
+        i, j = rng.sample(range(len(value)), 2)
+        key_list = list(value)
+        key_list[i], key_list[j] = key_list[j], key_list[i]
+        return "".join(key_list)
+```
+
+## Proposal mechanism
+
+```{python}
+def print_proposal(dist: Distribution, rng):
+    value = dist.sample(rng)
+    for _ in range(50):
+        value = dist.propose(value, rng)
+        print(value)
+```
+
+*A Room with a View* by E. M. Forster
+
+```{python}
+text = pathlib.Path("books.txt").read_text()
+index = rng.randint(0, len(text))
+print("..." + textwrap.fill(text[index : index + 200], width=85) + "...")
+text = sanitise(text, alphabet)
+```
+
+```{python}
+ngram_weights = {4: 1.0}
+assert sum(ngram_weights.values()) == 1
+
+ngram_freqs = get_ngram_freqs(text, ngram_weights)
+
+for n, weight in ngram_weights.items():
+    ngrams = {k: v for k, v in ngram_freqs.items() if len(k) == n}
+    top_ngrams = sorted(ngrams.items(), key=lambda item: item[1], reverse=True)[:5]
+    print(f"Top {5} {n}-grams (weight: {weight}):")
+    print(top_ngrams)
+```
+
+## Ciphertext
+
+```{python}
+def encrypt(plaintext: str, alphabet: str, rng: random.Random) -> str:
+    "Encrypt the plaintext using a randomly shuffled version of the alphabet."
+    shuffled_alphabet = "".join(rng.sample(alphabet, len(alphabet)))
+    table = str.maketrans(alphabet, shuffled_alphabet)
+    return plaintext.translate(table)
+
+
+plaintext = pathlib.Path("plaintext.txt").read_text()
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
+plaintext = sanitise(plaintext, alphabet)
+rng = random.Random(42)
+ciphertext = encrypt(plaintext, alphabet, rng)
+print(textwrap.fill(ciphertext, width=85))
+```
+
+## Decrypted Text
+
+```{python}
+dist = SubstitutionCipher(alphabet, ciphertext, ngram_freqs, ngram_weights)
+best_guess = simulated_annealing(dist, rng)
+print(textwrap.fill(dist.decrypt(best_guess), width=85))
+```
+
+Lo and behold, it's the first paragraph of the job description!
+
+## References

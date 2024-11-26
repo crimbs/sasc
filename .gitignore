@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Quarto
+*.html
+sasc_files
