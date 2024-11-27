@@ -23,19 +23,18 @@ Let $S$ be the space of all possible solutions and $f: S \to \mathbb{R}$ represe
 
 Here we sketch out the pseudocode:
 
-- Set initial solution $x_0 \in S$.
-- Set initial temperature $T_0$.
-- Define a cooling schedule to determine the sequence of temperatures $T_t \to 0$ as $t\to\infty$.
-- Set maximum number of iterations $n$.
+- Set initial solution $x_0 \in S$
+- Set initial temperature $T_0$
+- Define a cooling schedule to determine the sequence of temperatures $T_t \to 0$ as $t\to\infty$
+- Set maximum number of iterations $n$
 - For $t=1$ to $n$:
-    - Generate new solution $x_{t+1}$ from $x_t$ using the proposal mechanism.
-    - Calculate $\Delta f = f(x_{t+1}) - f(x_t)$.
+    - Generate new solution $x_{t+1}$ from $x_t$ using the proposal mechanism
+    - Calculate $\Delta f = f(x_{t+1}) - f(x_t)$
     - If $\Delta f>0$:
-        - Accept new solution $x_{t+1}$.
+        - Accept new solution $x_{t+1}$
     - Else:
         - Accept new solution $x_{t+1}$ with probability $p = e^{−\Delta f/T_t}$
-    - Generate $x_{t+1}$ from $x_t$ using the Metropolis--Hastings to sample from the (potentially un-normalized) probability distribution $p = e^{−f/T_t}$.
-    - Update the temperate $T_{t+1}$ according to the cooling schedule.
+    - Update the temperate $T_{t+1}$ according to the cooling schedule
 
 Simulated annealing works because of its probabilistic transition rule, which balances exploration and exploitation through temperature control. It can be seen as a variant of the Metropolis--Hastings algorithm, ensuring that the Markov chain's stationary distribution $\propto e^{-f(x) / T}$ concentrates on states that minimise $f(x)$ as the temperature decreases.
 
@@ -45,16 +44,16 @@ The cooling schedule determines how the temperature changes over time. Typically
 
 ### Limitations and Extensions
 
-The main limitation of simulated annealing is its sensitivity to the cooling schedule. The performance of simulated annealing heavily depends on the cooling schedule. Finding the optimal cooling rate is challenging and often requires extensive experimentation. Although simulated annealing is designed to escape local optima, it can still get trapped if the cooling schedule is not well-tuned.
+The main limitation of simulated annealing is its sensitivity to the cooling schedule. Finding the optimal cooling rate is challenging and often requires extensive experimentation. Although simulated annealing is designed to escape local optima, it can still get trapped if the cooling schedule is not well-tuned.
 
 There are a few ways to improve the robustness and efficiency of the simulated annealing algorithm.
 
 - **Adaptive Cooling Schedule**. Implement an adaptive cooling schedule that adjusts the cooling rate based on the progress of the search, potentially improving convergence speed and solution quality.
-- **Parallelisation**. Run multiple instances chains in parallel with different initial conditions or temperatures. This can be extended to parallel tempering [@earlParallelTemperingTheory2005] whereby a chain can sample from another chain at a neighbouring temperature.
+- **Parallelisation**. Run multiple instances chains in parallel with different initial conditions or temperatures. This can be extended to *parallel tempering*, whereby a chain can sample from another chain at a neighbouring temperature [@earlParallelTemperingTheory2005].
 
 ### Implementation
 
-Below is a pure Python implementation of the simulated annealing algorithm. Here we focus on *maximising* the log probability of some generic distribution $q$ so that our objective function is $f(x)=-\log q(x)$.
+Below is a pure Python implementation of the simulated annealing algorithm. Here we focus on *maximising* the log probability of some generic distribution $q$ (i.e. the objective function is $f(x)=-\log q(x)$).
 
 ```{python}
 import abc
@@ -148,7 +147,7 @@ Here we will consider an alphabet of 26 upper case letters plus a space and full
 alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
 ```
 
-At first glance, this might seem infeasible to crack by brute force – we are looking for one permutation in a space of possible keys $S$ of size $28!$. This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^{12}$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
+At first glance, this might seem infeasible to crack by brute force – we are looking for one permutation in a space of possible keys $S$ of size $28!$. This represents a search space of in the order of $10^{29}$ possible keys. If one could evaluate $10^{12}$ keys per second, the keys per year would be $$10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}.$$ It would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
 
 ### Frequency Analysis
 
