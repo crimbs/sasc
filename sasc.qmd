@@ -269,15 +269,7 @@ print("..." + textwrap.fill(text[index : index + 300], width=85) + "...")
 ```{python}
 ngram_weights = {4: 1.0}
 assert sum(ngram_weights.values()) == 1
-
 ngram_freqs = get_ngram_freqs(text, ngram_weights.keys())
-
-for n, weight in ngram_weights.items():
-    ngrams = {k: v for k, v in ngram_freqs.items() if len(k) == n}
-    top_ngrams = sorted(ngrams.items(), key=lambda item: item[1], reverse=True)[:5]
-    print(f"Top {5} {n}-grams (weight: {weight}):")
-    for 
-    print(top_ngrams)
 ```
 
 ### Ciphertext
