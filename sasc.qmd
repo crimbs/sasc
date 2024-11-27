@@ -10,15 +10,51 @@ author:
         url: https://www.turing.ac.uk/
 default: html
 bibliography: refs.bib
+toc: true
 ---
 
 ## Simulated Annealing
 
-The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is a variant of the Metropolis--Hastings algorithm which is designed to find the global optimum of black-box functions. The algorithm is inspired by the physical process of annealing, where a material is heated and then slowly cooled to reach a low-energy, stable state.
+The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is designed to find near-optimal solutions in complex search spaces like that of the [travelling salesman problem](https://en.wikipedia.org/wiki/Travelling_salesman_problem). The algorithm is inspired by the physical process of annealing in metallurgy, whereby a material is heated and then slowly cooled to reach a low-energy, stable state.
 
-The rate at which the temperature changes over time is called the cooling schedule. In practice it is common to use an exponential cooling schedule of the form $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. Cooling too quickly means one can get stuck in a local maximum, but cooling too slowly just wastes time. The best cooling schedule is difficult to determine; this is one of the main drawbacks of simulated annealing.
+### The Algorithm
 
-Below is a pure Python implementation of the simulated annealing algorithm.
+Let $S$ be the space of all possible solutions and $f: S \to \mathbb{R}$ represent the objective function we aim to minimise. The algorithm iteratively updates a solution $x \in S$, moving toward optimal solutions while occasionally accepting worse solutions to escape local minima.
+
+Here we sketch out the pseudocode:
+
+- Set initial solution $x_0 \in S$.
+- Set initial temperature $T_0$.
+- Define a cooling schedule to determine the sequence of temperatures $T_t \to 0$ as $t\to\infty$.
+- Set maximum number of iterations $n$.
+- For $t=1$ to $n$:
+    - Generate new solution $x_{t+1}$ from $x_t$ using the proposal mechanism.
+    - Calculate $\Delta f = f(x_{t+1}) - f(x_t)$.
+    - If $\Delta f>0$:
+        - Accept new solution $x_{t+1}$.
+    - Else:
+        - Accept new solution $x_{t+1}$ with probability $p = e^{−\Delta f/T_t}$
+    - Generate $x_{t+1}$ from $x_t$ using the Metropolis--Hastings to sample from the (potentially un-normalized) probability distribution $p = e^{−f/T_t}$.
+    - Update the temperate $T_{t+1}$ according to the cooling schedule.
+
+Simulated annealing works because of its probabilistic transition rule, which balances exploration and exploitation through temperature control. It can be seen as a variant of the Metropolis--Hastings algorithm, ensuring that the Markov chain's stationary distribution $\propto e^{-f(x) / T}$ concentrates on states that minimise $f(x)$ as the temperature decreases.
+
+### Cooling Schedules
+
+The cooling schedule determines how the temperature changes over time. Typically, an exponential cooling schedule is used, expressed recursively as $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. If the temperature decreases too quickly, the algorithm may get trapped in a local minima. Conversely, if it decreases too slowly, it may waste precious computational resources. Theoretical results show that under logarithmic cooling schedules of the form $T_t \propto 1/\log(t+1)$, simulated annealing will almost surely find the global minimum as $t\to\infty$ [@hajekCoolingSchedulesOptimal1988].
+
+### Limitations and Extensions
+
+The main limitation of simulated annealing is its sensitivity to the cooling schedule. The performance of simulated annealing heavily depends on the cooling schedule. Finding the optimal cooling rate is challenging and often requires extensive experimentation. Although simulated annealing is designed to escape local optima, it can still get trapped if the cooling schedule is not well-tuned.
+
+There are a few ways to improve the robustness and efficiency of the simulated annealing algorithm.
+
+- **Adaptive Cooling Schedule**. Implement an adaptive cooling schedule that adjusts the cooling rate based on the progress of the search, potentially improving convergence speed and solution quality.
+- **Parallelisation**. Run multiple instances chains in parallel with different initial conditions or temperatures. This can be extended to parallel tempering [@earlParallelTemperingTheory2005] whereby a chain can sample from another chain at a neighbouring temperature.
+
+### Implementation
+
+Below is a pure Python implementation of the simulated annealing algorithm. Here we focus on *maximising* the log probability of some generic distribution $q$ so that our objective function is $f(x)=-\log q(x)$.
 
 ```{python}
 import abc
@@ -106,9 +142,15 @@ Consider the following from Sir Arthur Conan Doyle's *The Adventure of the Danci
 
 The mysterious sequence of stick men is a substitution cipher. A substitution cipher replaces each character in a message with a different character according to fixed rules. Every occurrence of a character will be substituted with the same replacement character. In *The Adventure of the Dancing Men*, each stick man represents a given letter of the alphabet.
 
-Here we will consider an alphabet of 26 upper case letters plus a space and full stop. At first glance, this might seem infeasible to crack by brute force – the key space consists of one permutation of 28!. This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^{12}$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
+Here we will consider an alphabet of 26 upper case letters plus a space and full stop.
 
-## Frequency Analysis
+```{python}
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
+```
+
+At first glance, this might seem infeasible to crack by brute force – we are looking for one permutation in a space of possible keys $S$ of size $28!$. This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^{12}$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
+
+### Frequency Analysis
 
 Frequency analysis is the study of the frequency of letters or groups of letters in a ciphertext. The idea is that looking at how many times each letter appears can help to crack the code. For example, a letter that appears many times in a message is more likely to be `E` than `Z`. This notion is generalised by n-grams; that is, a sequence of n adjacent characters in particular order.
 
@@ -155,7 +197,6 @@ For example, what are the empirical frequencies of 2-grams and 3-grams in the wo
 def print_ngram_freqs(word: str, ns: list[int]):
     "Prints the n-gram frequencies of a given word."
     word_ngram_freqs = get_ngram_freqs(word, ns)
-    print(f"word: '{word}'")
     for ngram, freq in word_ngram_freqs.items():
         print(f"ngram: {ngram}\tfrequency: {freq}")
 
@@ -163,7 +204,9 @@ def print_ngram_freqs(word: str, ns: list[int]):
 print_ngram_freqs("BANANA", ns=[2, 3])
 ```
 
-We are now in a position to define the distribution of cipher keys.
+## Cracking the Code
+
+We are now in a position to define the cipher keys distribution.
 
 ```{python}
 @dataclasses.dataclass(frozen=True)
@@ -217,7 +260,6 @@ def sanitise(text: str, alphabet: str) -> str:
 
 
 text = pathlib.Path("pg108.txt").read_text()
-alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
 text = sanitise(text, alphabet)
 rng = random.Random(42)
 index = rng.randint(0, len(text))
@@ -234,10 +276,11 @@ for n, weight in ngram_weights.items():
     ngrams = {k: v for k, v in ngram_freqs.items() if len(k) == n}
     top_ngrams = sorted(ngrams.items(), key=lambda item: item[1], reverse=True)[:5]
     print(f"Top {5} {n}-grams (weight: {weight}):")
+    for 
     print(top_ngrams)
 ```
 
-## Ciphertext
+### Ciphertext
 
 ```{python}
 def encrypt(plaintext: str, alphabet: str, rng: random.Random) -> str:
@@ -253,7 +296,7 @@ ciphertext = encrypt(plaintext, alphabet, rng)
 print(textwrap.fill(ciphertext, width=85))
 ```
 
-## Decrypted Text
+### Decrypted Text
 
 ```{python}
 dist = CipherKeys(alphabet, ciphertext, ngram_freqs, ngram_weights)
