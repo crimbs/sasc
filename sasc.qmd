@@ -1,0 +1,317 @@
+---
+title: "Cracking Substitution Ciphers with Simulated Annealing"
+date: "2024-11-28"
+author:
+  - name: Christian L. Hines
+    email: chines@turing.ac.uk
+    affiliation: 
+      - name: The Alan Turing Institute
+        city: London
+        url: https://www.turing.ac.uk/
+default: html
+bibliography: refs.bib
+toc: true
+---
+
+## Simulated Annealing
+
+The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is designed to find near-optimal solutions in complex search spaces like that of the [travelling salesman problem](https://en.wikipedia.org/wiki/Travelling_salesman_problem). The algorithm is inspired by the physical process of annealing in metallurgy, whereby a material is heated and then slowly cooled to reach a low-energy, stable state.
+
+### The Algorithm
+
+Let $S$ be the space of all possible solutions and $f: S \to \mathbb{R}$ represent the objective function we aim to minimise. The algorithm iteratively updates a solution $x \in S$, moving toward optimal solutions while occasionally accepting worse solutions to escape local minima.
+
+Here we sketch out the pseudocode:
+
+- Set initial solution $x_0 \in S$.
+- Set initial temperature $T_0$.
+- Define a cooling schedule to determine the sequence of temperatures $T_t \to 0$ as $t\to\infty$.
+- Set maximum number of iterations $n$.
+- For $t=1$ to $n$:
+    - Generate new solution $x_{t+1}$ from $x_t$ using the proposal mechanism.
+    - Calculate $\Delta f = f(x_{t+1}) - f(x_t)$.
+    - If $\Delta f>0$:
+        - Accept new solution $x_{t+1}$.
+    - Else:
+        - Accept new solution $x_{t+1}$ with probability $p = e^{−\Delta f/T_t}$
+    - Generate $x_{t+1}$ from $x_t$ using the Metropolis--Hastings to sample from the (potentially un-normalized) probability distribution $p = e^{−f/T_t}$.
+    - Update the temperate $T_{t+1}$ according to the cooling schedule.
+
+Simulated annealing works because of its probabilistic transition rule, which balances exploration and exploitation through temperature control. It can be seen as a variant of the Metropolis--Hastings algorithm, ensuring that the Markov chain's stationary distribution $\propto e^{-f(x) / T}$ concentrates on states that minimise $f(x)$ as the temperature decreases.
+
+### Cooling Schedules
+
+The cooling schedule determines how the temperature changes over time. Typically, an exponential cooling schedule is used, expressed recursively as $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. If the temperature decreases too quickly, the algorithm may get trapped in a local minima. Conversely, if it decreases too slowly, it may waste precious computational resources. Theoretical results show that under logarithmic cooling schedules of the form $T_t \propto 1/\log(t+1)$, simulated annealing will almost surely find the global minimum as $t\to\infty$ [@hajekCoolingSchedulesOptimal1988].
+
+### Limitations and Extensions
+
+The main limitation of simulated annealing is its sensitivity to the cooling schedule. The performance of simulated annealing heavily depends on the cooling schedule. Finding the optimal cooling rate is challenging and often requires extensive experimentation. Although simulated annealing is designed to escape local optima, it can still get trapped if the cooling schedule is not well-tuned.
+
+There are a few ways to improve the robustness and efficiency of the simulated annealing algorithm.
+
+- **Adaptive Cooling Schedule**. Implement an adaptive cooling schedule that adjusts the cooling rate based on the progress of the search, potentially improving convergence speed and solution quality.
+- **Parallelisation**. Run multiple instances chains in parallel with different initial conditions or temperatures. This can be extended to parallel tempering [@earlParallelTemperingTheory2005] whereby a chain can sample from another chain at a neighbouring temperature.
+
+### Implementation
+
+Below is a pure Python implementation of the simulated annealing algorithm. Here we focus on *maximising* the log probability of some generic distribution $q$ so that our objective function is $f(x)=-\log q(x)$.
+
+```{python}
+import abc
+import collections
+import dataclasses
+import math
+import pathlib
+import random
+import textwrap
+import typing
+
+T = typing.TypeVar("T")
+
+
+class Distribution(abc.ABC):
+    "Abstract base class for probability distributions."
+
+    @abc.abstractmethod
+    def sample(self, rng: random.Random) -> T:
+        "Generate a sample from the distribution using the provided seed."
+
+    @abc.abstractmethod
+    def log_prob(self, value: T) -> float:
+        "Calculate the log probability of a given value."
+
+    @abc.abstractmethod
+    def propose(self, value: T, rng: random.Random) -> T:
+        "Propose a new value based on the current value and a random seed."
+
+
+def simulated_annealing(
+    dist: Distribution,
+    rng: random.Random,
+    initial_temp: float = 1.0,
+    num_iters: int = 5_000,
+    cooling_rate: float = 0.999,
+    min_temp: float = 1e-10,
+    save_every: int = 500,
+):
+    "Find a value that maximizes the log probability of a given distribution."
+    # Initialize current solution and its log probability
+    solution = dist.sample(rng)
+    log_prob = dist.log_prob(solution)
+    temp = initial_temp
+
+    aux_data = []
+    for i in range(num_iters):
+        # If temperature has cooled below the threshold, stop
+        if temp < min_temp:
+            break
+
+        # Propose a new candidate solution by perturbing the current solution
+        proposed_solution = dist.propose(solution, rng)
+        proposed_log_prob = dist.log_prob(proposed_solution)
+
+        # Compute the difference in log probabilities
+        delta_log_prob = proposed_log_prob - log_prob
+
+        # Calculate acceptance probability (avoiding overflow error)
+        try:
+            acceptance_prob = math.exp(delta_log_prob / temp)
+        except OverflowError:
+            acceptance_prob = 1.0
+
+        # Accept or reject the new solution based on the acceptance probability
+        if rng.random() < min(1, acceptance_prob):
+            log_prob = proposed_log_prob
+            solution = proposed_solution
+
+        # Update the temperature according to the cooling schedule
+        temp *= cooling_rate
+
+        # Record auxiliary data
+        if i % save_every == 0:
+            aux_data.append({"i": i, "temp": temp, "lp": log_prob, "sol": solution})
+
+    return solution, aux_data
+```
+
+## Substitution Ciphers
+
+Consider the following from Sir Arthur Conan Doyle's *The Adventure of the Dancing Men*:
+
+> Holmes held up the paper so that the sunlight shone full upon it. It was a page torn from a notebook. The markings were done in pencil, and ran in this way: ![](Dancing_men.svg)
+
+The mysterious sequence of stick men is a substitution cipher. A substitution cipher replaces each character in a message with a different character according to fixed rules. Every occurrence of a character will be substituted with the same replacement character. In *The Adventure of the Dancing Men*, each stick man represents a given letter of the alphabet.
+
+Here we will consider an alphabet of 26 upper case letters plus a space and full stop.
+
+```{python}
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
+```
+
+At first glance, this might seem infeasible to crack by brute force – we are looking for one permutation in a space of possible keys $S$ of size $28!$. This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^{12}$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
+
+### Frequency Analysis
+
+Frequency analysis is the study of the frequency of letters or groups of letters in a ciphertext. The idea is that looking at how many times each letter appears can help to crack the code. For example, a letter that appears many times in a message is more likely to be `E` than `Z`. This notion is generalised by n-grams; that is, a sequence of n adjacent characters in particular order.
+
+```{python}
+def get_ngrams(text: str, n: int) -> list[str]:
+    "Generate n-grams using a sliding window."
+    if n <= 0:
+        raise ValueError("n must be a positive integer")
+    if len(text) < n:
+        return []
+    return [text[i : i + n] for i in range(len(text) - n + 1)]
+
+
+def print_ngrams(word: str, n: int):
+    "Prints the n-grams of a given word."
+    word_ngrams = get_ngrams(word, n)
+    print(f"The word '{word}' has {len(word_ngrams)} {n}-grams:")
+    for i, ngram in enumerate(word_ngrams, start=1):
+        print(f"{i}:{' '*i}{ngram}")
+
+
+print_ngrams(word="TURING", n=2)
+print_ngrams(word="TURING", n=3)     
+```
+
+We can use `get_ngrams` to obtain the empirical frequency of n-grams in a given text corpus.
+
+```{python}
+def get_ngram_freqs(text: str, ns: list[int]) -> dict[str, float]:
+    "Generate empirical frequency distributions of n-grams from the text."
+    ngram_freqs = collections.defaultdict(float)
+    for n in ns:
+        ngrams = get_ngrams(text, n)
+        counts = collections.Counter(ngrams)
+        total_count = sum(counts.values())
+        for ngram, count in counts.items():
+            ngram_freqs[ngram] += count / total_count
+    return dict(ngram_freqs)
+```
+
+For example, what are the empirical frequencies of 2-grams and 3-grams in the word `BANANA`?
+
+```{python}
+def print_ngram_freqs(word: str, ns: list[int]):
+    "Prints the n-gram frequencies of a given word."
+    word_ngram_freqs = get_ngram_freqs(word, ns)
+    for ngram, freq in word_ngram_freqs.items():
+        print(f"ngram: {ngram}\tfrequency: {freq}")
+
+
+print_ngram_freqs("BANANA", ns=[2, 3])
+```
+
+## Cracking the Code
+
+We are now in a position to define the cipher keys distribution.
+
+```{python}
+@dataclasses.dataclass(frozen=True)
+class CipherKeys(Distribution):
+    alphabet: str
+    ciphertext: str
+    ngram_freqs: dict[str, float]
+    ngram_weights: dict[int, float]
+
+    def sample(self, rng: random.Random) -> str:
+        "Generate a random key by shuffling the alphabet."
+        return "".join(rng.sample(self.alphabet, len(self.alphabet)))
+
+    def log_prob(self, value: str) -> float:
+        "Log probability of the key based on weighted n-gram frequencies."
+        decrypted_text = self.decrypt(value)
+
+        log_prob = 0.0
+        for n, weight in self.ngram_weights.items():
+            ngram_counts = collections.Counter(get_ngrams(decrypted_text, n))
+            for ngram, count in ngram_counts.items():
+                # Assign a small non-zero frequency to missing ngrams
+                freq = self.ngram_freqs.get(ngram, 1e-12)
+                log_prob += weight * count * math.log(freq)
+
+        return log_prob / len(decrypted_text)
+
+    def decrypt(self, value: str) -> str:
+        "Decrypt the ciphertext using the given key value and alphabet."
+        table = str.maketrans(value, self.alphabet)
+        return self.ciphertext.translate(table)
+
+    def propose(self, value: str, rng: random.Random) -> str:
+        "Propose an adjacent key value by swapping two random characters."
+        i, j = rng.sample(range(len(value)), 2)
+        key_list = list(value)
+        key_list[i], key_list[j] = key_list[j], key_list[i]
+        return "".join(key_list)
+```
+
+For our english text corpus, we'll use [*The Return of Sherlock Holmes* from Project Gutenberg](https://www.gutenberg.org/ebooks/108), preprocessing to ensure it only contains valid characters from the specified alphabet.
+
+```{python}
+def sanitise(text: str, alphabet: str) -> str:
+    "Sanitise the text to include only valid characters and remove double spaces."
+    valid_chars = set(alphabet)
+    sanitised_text = "".join(
+        char if char in valid_chars else " " for char in text.upper()
+    )
+    return " ".join(sanitised_text.split())
+
+
+text = pathlib.Path("pg108.txt").read_text()
+text = sanitise(text, alphabet)
+rng = random.Random(42)
+index = rng.randint(0, len(text))
+print("..." + textwrap.fill(text[index : index + 300], width=85) + "...")
+```
+
+```{python}
+ngram_weights = {4: 1.0}
+assert sum(ngram_weights.values()) == 1
+
+ngram_freqs = get_ngram_freqs(text, ngram_weights.keys())
+
+for n, weight in ngram_weights.items():
+    ngrams = {k: v for k, v in ngram_freqs.items() if len(k) == n}
+    top_ngrams = sorted(ngrams.items(), key=lambda item: item[1], reverse=True)[:5]
+    print(f"Top {5} {n}-grams (weight: {weight}):")
+    for 
+    print(top_ngrams)
+```
+
+### Ciphertext
+
+```{python}
+def encrypt(plaintext: str, alphabet: str, rng: random.Random) -> str:
+    "Encrypt the plaintext using a randomly shuffled version of the alphabet."
+    shuffled_alphabet = "".join(rng.sample(alphabet, len(alphabet)))
+    table = str.maketrans(alphabet, shuffled_alphabet)
+    return plaintext.translate(table)
+
+
+plaintext = pathlib.Path("plaintext.txt").read_text()
+plaintext = sanitise(plaintext, alphabet)
+ciphertext = encrypt(plaintext, alphabet, rng)
+print(textwrap.fill(ciphertext, width=85))
+```
+
+### Decrypted Text
+
+```{python}
+dist = CipherKeys(alphabet, ciphertext, ngram_freqs, ngram_weights)
+best_guess, aux_data = simulated_annealing(dist, rng)
+for ad in aux_data:
+    iter_str = f"{ad['i']}:".ljust(7)
+    sol_str = f"{dist.decrypt(ad['sol'])[:50]} [...] "
+    temp_str = f"(Temp: {ad['temp']:.3f})"
+    print(iter_str + sol_str + temp_str)
+```
+
+Lo and behold, it's the first paragraph of the job description!
+
+```{python}
+print(textwrap.fill(dist.decrypt(best_guess), width=85))
+```
+
+## References
