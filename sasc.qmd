@@ -12,7 +12,7 @@ default: html
 bibliography: refs.bib
 ---
 
-## Introduction
+## Simulated Annealing
 
 The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is a variant of the Metropolis--Hastings algorithm which is designed to find the global optimum of black-box functions. The algorithm inspired by the physical process of annealing, where a material is heated and then slowly cooled to reach a low-energy, stable state.
 
@@ -61,7 +61,7 @@ def simulated_annealing(
     log_prob = dist.log_prob(solution)
     temp = initial_temp
 
-    aux_data = {"temp": [],}
+    aux_data = {"temp": [], "log_prob": [], "solution": [], "iteration": []}
     for i in range(num_iters):
         # If temperature has cooled below the threshold, stop
         if temp < min_temp:
@@ -88,7 +88,12 @@ def simulated_annealing(
         # Update the temperature according to the cooling schedule
         temp *= cooling_rate
 
-    return solution
+        aux_data["temp"] = temp
+        aux_data["log_prob"] = log_prob
+        aux_data["solution"] = solution
+        aux_data["iteration"] = i
+
+    return solution, aux_data
 ```
 
 ## Cooling Schedule
@@ -97,45 +102,17 @@ The rate at which the temperature changes over time is called the cooling schedu
 
 ## Substitution Ciphers
 
-```{mermaid}
-graph TD
-    A1[A] --> B1[Q]
-    A2[B] --> B2[W]
-    A3[C] --> B3[E]
-    A4[D] --> B4[R]
-    A5[E] --> B5[T]
-    A6[F] --> B6[Y]
-    A7[G] --> B7[U]
-    A8[H] --> B8[I]
-    A9[I] --> B9[O]
-    A10[J] --> B10[P]
-    A11[K] --> B11[A]
-    A12[L] --> B12[S]
-    A13[M] --> B13[D]
-    A14[N] --> B14[F]
-    A15[O] --> B15[G]
-    A16[P] --> B16[H]
-    A17[Q] --> B17[J]
-    A18[R] --> B18[K]
-    A19[S] --> B19[L]
-    A20[T] --> B20[Z]
-    A21[U] --> B21[X]
-    A22[V] --> B22[C]
-    A23[W] --> B23[V]
-    A24[X] --> B24[B]
-    A25[Y] --> B25[N]
-    A26[Z] --> B26[M]
-```
+Consider the following from Sir Arthur Conan Doyle's *The Adventure of the Dancing Men*:
 
-A substitution cipher takes each character (sometimes groups of characters) in a message and replaces it with a different character according to fixed rules. Every occurrence of one character will be substituted with the same replacement character.
+> Holmes held up the paper so that the sunlight shone full upon it. It was a page torn from a notebook. The markings were done in pencil, and ran in this way: ![](Dancing_men.svg)
 
-At first sight this might seem uncrackable by brute force – your key is one permutation of 28! (26 letters plus a period and space punctuation).
+The mysterious sequence of stick men is a substitution cipher. A substitution cipher replaces each character in a message with a different character according to fixed rules. Every occurrence of a character will be substituted with the same replacement character. In *The Adventure of the Dancing Men*, each stick man represents a given letter of the alphabet.
 
-This is a needle in an enormous haystack. If you could examine 1012 keys in a second (which is a generous overestimate), then it would still take you about a billion years to crack this code. Nevertheless, if you're sending sufficiently long (few paragraphs) of readable text data, this method is crackable in seconds using simulated annealing (or even just a stochastic hill climb).
+At first glance, this might seem infeasible to crack by brute force – the key space consists of one permutation of 28! (26 letters plus a space and full stop). This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^24$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently long sample of text data in the target language, this method can be effectively cracked in seconds using simulated annealing.
 
-## Frequency analysis attack
+## Frequency Analysis
 
-A frequency analysis attack involves looking at how many times each letter appears in the encrypted message, and using this information to crack the code. A letter that appears many times in a message is far more likely to be "T" than "Z", for example.
+Frequency analysis is the study of the frequency of letters or groups of letters in a ciphertext. The idea is that looking at how many times each letter appears can help to crack the code. For example, a letter that appears many times in a message is far more likely to be `E` than `Z`.
 
 ```{python}
 def get_ngrams(text: str, n: int) -> list[str]:
@@ -145,15 +122,6 @@ def get_ngrams(text: str, n: int) -> list[str]:
     if len(text) < n:
         return []
     return [text[i : i + n] for i in range(len(text) - n + 1)]
-
-
-def sanitise(text: str, alphabet: str) -> str:
-    "Sanitise the text to include only valid characters and remove double spaces."
-    valid_chars = set(alphabet)
-    sanitised_text = "".join(
-        char if char in valid_chars else " " for char in text.upper()
-    )
-    return " ".join(sanitised_text.split())
 
 
 def get_ngram_freqs(text: str, ngram_weights: dict[int, float]) -> dict[str, float]:
@@ -204,22 +172,28 @@ class SubstitutionCipher(Distribution):
         return "".join(key_list)
 ```
 
-## Proposal mechanism
+[*The Return of Sherlock Holmes* on Project Gutenberg](https://www.gutenberg.org/ebooks/108).
 
 ```{python}
-def print_proposal(dist: Distribution, rng):
-    value = dist.sample(rng)
-    for _ in range(50):
-        value = dist.propose(value, rng)
-        print(value)
+text = pathlib.Path("pg108.txt").read_text()
+rng = random.Random(42)
+index = rng.randint(0, len(text))
+print("..." + textwrap.fill(text[index : index + 300], width=85) + "...")
 ```
 
-*A Room with a View* by E. M. Forster
+Here we preprocesses the text to ensure it only contains valid characters from the specified alphabet.
 
 ```{python}
-text = pathlib.Path("books.txt").read_text()
-index = rng.randint(0, len(text))
-print("..." + textwrap.fill(text[index : index + 200], width=85) + "...")
+def sanitise(text: str, alphabet: str) -> str:
+    "Sanitise the text to include only valid characters and remove double spaces."
+    valid_chars = set(alphabet)
+    sanitised_text = "".join(
+        char if char in valid_chars else " " for char in text.upper()
+    )
+    return " ".join(sanitised_text.split())
+
+
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
 text = sanitise(text, alphabet)
 ```
 
@@ -247,9 +221,7 @@ def encrypt(plaintext: str, alphabet: str, rng: random.Random) -> str:
 
 
 plaintext = pathlib.Path("plaintext.txt").read_text()
-alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
 plaintext = sanitise(plaintext, alphabet)
-rng = random.Random(42)
 ciphertext = encrypt(plaintext, alphabet, rng)
 print(textwrap.fill(ciphertext, width=85))
 ```
@@ -258,7 +230,7 @@ print(textwrap.fill(ciphertext, width=85))
 
 ```{python}
 dist = SubstitutionCipher(alphabet, ciphertext, ngram_freqs, ngram_weights)
-best_guess = simulated_annealing(dist, rng)
+best_guess, aux_data = simulated_annealing(dist, rng)
 print(textwrap.fill(dist.decrypt(best_guess), width=85))
 ```
 
