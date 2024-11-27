@@ -14,9 +14,11 @@ bibliography: refs.bib
 
 ## Simulated Annealing
 
-The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is a variant of the Metropolis--Hastings algorithm which is designed to find the global optimum of black-box functions. The algorithm inspired by the physical process of annealing, where a material is heated and then slowly cooled to reach a low-energy, stable state.
+The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is a variant of the Metropolis--Hastings algorithm which is designed to find the global optimum of black-box functions. The algorithm is inspired by the physical process of annealing, where a material is heated and then slowly cooled to reach a low-energy, stable state.
 
-Here we provide a pure Python implmentation of simulated annealing algorithm.
+The rate at which the temperature changes over time is called the cooling schedule. In practice it is common to use an exponential cooling schedule of the form $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. Cooling too quickly means one can get stuck in a local maximum, but cooling too slowly just wastes time. The best cooling schedule is difficult to determine; this is one of the main drawbacks of simulated annealing.
+
+Below is a pure Python implementation of the simulated annealing algorithm.
 
 ```{python}
 import abc
@@ -54,6 +56,7 @@ def simulated_annealing(
     num_iters: int = 5_000,
     cooling_rate: float = 0.999,
     min_temp: float = 1e-10,
+    save_every: int = 500,
 ):
     "Find a value that maximizes the log probability of a given distribution."
     # Initialize current solution and its log probability
@@ -61,7 +64,7 @@ def simulated_annealing(
     log_prob = dist.log_prob(solution)
     temp = initial_temp
 
-    aux_data = {"temp": [], "log_prob": [], "solution": [], "iteration": []}
+    aux_data = []
     for i in range(num_iters):
         # If temperature has cooled below the threshold, stop
         if temp < min_temp:
@@ -88,17 +91,12 @@ def simulated_annealing(
         # Update the temperature according to the cooling schedule
         temp *= cooling_rate
 
-        aux_data["temp"] = temp
-        aux_data["log_prob"] = log_prob
-        aux_data["solution"] = solution
-        aux_data["iteration"] = i
+        # Record auxiliary data
+        if i % save_every == 0:
+            aux_data.append({"i": i, "temp": temp, "lp": log_prob, "sol": solution})
 
     return solution, aux_data
 ```
-
-## Cooling Schedule
-
-The rate at which the temperature changes over time is called the cooling schedule. In practice it is common to use an exponential cooling schedule of the form $T_{t+1} = \gamma T_{t}$, where $\gamma \in (0, 1]$ is the cooling rate. Cooling too quickly means one can get stuck in a local maximum, but cooling too slowly just wastes time. The best cooling schedule is difficult to determine; this is one of the main drawbacks of simulated annealing.
 
 ## Substitution Ciphers
 
@@ -108,11 +106,11 @@ Consider the following from Sir Arthur Conan Doyle's *The Adventure of the Danci
 
 The mysterious sequence of stick men is a substitution cipher. A substitution cipher replaces each character in a message with a different character according to fixed rules. Every occurrence of a character will be substituted with the same replacement character. In *The Adventure of the Dancing Men*, each stick man represents a given letter of the alphabet.
 
-At first glance, this might seem infeasible to crack by brute force – the key space consists of one permutation of 28! (26 letters plus a space and full stop). This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^24$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently long sample of text data in the target language, this method can be effectively cracked in seconds using simulated annealing.
+Here we will consider an alphabet of 26 upper case letters plus a space and full stop. At first glance, this might seem infeasible to crack by brute force – the key space consists of one permutation of 28!. This represents a search space of in the order of $10^{29}$ possible keys. Even if one could evaluate $10^{12}$ keys per second (thus $10^{12} \times 60 \times 60 \times 24 \times 365.25 \approx 3.16\times 10^{19}$ keys per year), it would still take more than a billion years to exhaustively search this space. However, given sufficiently large text corpus in the target language, the cipher can be cracked in seconds using simulated annealing.
 
 ## Frequency Analysis
 
-Frequency analysis is the study of the frequency of letters or groups of letters in a ciphertext. The idea is that looking at how many times each letter appears can help to crack the code. For example, a letter that appears many times in a message is far more likely to be `E` than `Z`.
+Frequency analysis is the study of the frequency of letters or groups of letters in a ciphertext. The idea is that looking at how many times each letter appears can help to crack the code. For example, a letter that appears many times in a message is more likely to be `E` than `Z`. This notion is generalised by n-grams; that is, a sequence of n adjacent characters in particular order.
 
 ```{python}
 def get_ngrams(text: str, n: int) -> list[str]:
@@ -124,10 +122,25 @@ def get_ngrams(text: str, n: int) -> list[str]:
     return [text[i : i + n] for i in range(len(text) - n + 1)]
 
 
-def get_ngram_freqs(text: str, ngram_weights: dict[int, float]) -> dict[str, float]:
+def print_ngrams(word: str, n: int):
+    "Prints the n-grams of a given word."
+    word_ngrams = get_ngrams(word, n)
+    print(f"The word '{word}' has {len(word_ngrams)} {n}-grams:")
+    for i, ngram in enumerate(word_ngrams, start=1):
+        print(f"{i}:{' '*i}{ngram}")
+
+
+print_ngrams(word="TURING", n=2)
+print_ngrams(word="TURING", n=3)     
+```
+
+We can use `get_ngrams` to obtain the empirical frequency of n-grams in a given text corpus.
+
+```{python}
+def get_ngram_freqs(text: str, ns: list[int]) -> dict[str, float]:
     "Generate empirical frequency distributions of n-grams from the text."
     ngram_freqs = collections.defaultdict(float)
-    for n in ngram_weights.keys():
+    for n in ns:
         ngrams = get_ngrams(text, n)
         counts = collections.Counter(ngrams)
         total_count = sum(counts.values())
@@ -136,28 +149,47 @@ def get_ngram_freqs(text: str, ngram_weights: dict[int, float]) -> dict[str, flo
     return dict(ngram_freqs)
 ```
 
+For example, what are the empirical frequencies of 2-grams and 3-grams in the word `BANANA`?
+
+```{python}
+def print_ngram_freqs(word: str, ns: list[int]):
+    "Prints the n-gram frequencies of a given word."
+    word_ngram_freqs = get_ngram_freqs(word, ns)
+    print(f"word: '{word}'")
+    for ngram, freq in word_ngram_freqs.items():
+        print(f"ngram: {ngram}\tfrequency: {freq}")
+
+
+print_ngram_freqs("BANANA", ns=[2, 3])
+```
+
+We are now in a position to define the distribution of cipher keys.
+
 ```{python}
 @dataclasses.dataclass(frozen=True)
-class SubstitutionCipher(Distribution):
+class CipherKeys(Distribution):
     alphabet: str
     ciphertext: str
     ngram_freqs: dict[str, float]
     ngram_weights: dict[int, float]
 
     def sample(self, rng: random.Random) -> str:
+        "Generate a random key by shuffling the alphabet."
         return "".join(rng.sample(self.alphabet, len(self.alphabet)))
 
     def log_prob(self, value: str) -> float:
+        "Log probability of the key based on weighted n-gram frequencies."
         decrypted_text = self.decrypt(value)
 
-        log_p = 0.0
+        log_prob = 0.0
         for n, weight in self.ngram_weights.items():
             ngram_counts = collections.Counter(get_ngrams(decrypted_text, n))
             for ngram, count in ngram_counts.items():
+                # Assign a small non-zero frequency to missing ngrams
                 freq = self.ngram_freqs.get(ngram, 1e-12)
-                log_p += weight * count * math.log(freq)
+                log_prob += weight * count * math.log(freq)
 
-        return log_p / len(decrypted_text)
+        return log_prob / len(decrypted_text)
 
     def decrypt(self, value: str) -> str:
         "Decrypt the ciphertext using the given key value and alphabet."
@@ -172,16 +204,7 @@ class SubstitutionCipher(Distribution):
         return "".join(key_list)
 ```
 
-[*The Return of Sherlock Holmes* on Project Gutenberg](https://www.gutenberg.org/ebooks/108).
-
-```{python}
-text = pathlib.Path("pg108.txt").read_text()
-rng = random.Random(42)
-index = rng.randint(0, len(text))
-print("..." + textwrap.fill(text[index : index + 300], width=85) + "...")
-```
-
-Here we preprocesses the text to ensure it only contains valid characters from the specified alphabet.
+For our english text corpus, we'll use [*The Return of Sherlock Holmes* from Project Gutenberg](https://www.gutenberg.org/ebooks/108), preprocessing to ensure it only contains valid characters from the specified alphabet.
 
 ```{python}
 def sanitise(text: str, alphabet: str) -> str:
@@ -193,15 +216,19 @@ def sanitise(text: str, alphabet: str) -> str:
     return " ".join(sanitised_text.split())
 
 
+text = pathlib.Path("pg108.txt").read_text()
 alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ."
 text = sanitise(text, alphabet)
+rng = random.Random(42)
+index = rng.randint(0, len(text))
+print("..." + textwrap.fill(text[index : index + 300], width=85) + "...")
 ```
 
 ```{python}
 ngram_weights = {4: 1.0}
 assert sum(ngram_weights.values()) == 1
 
-ngram_freqs = get_ngram_freqs(text, ngram_weights)
+ngram_freqs = get_ngram_freqs(text, ngram_weights.keys())
 
 for n, weight in ngram_weights.items():
     ngrams = {k: v for k, v in ngram_freqs.items() if len(k) == n}
@@ -229,11 +256,19 @@ print(textwrap.fill(ciphertext, width=85))
 ## Decrypted Text
 
 ```{python}
-dist = SubstitutionCipher(alphabet, ciphertext, ngram_freqs, ngram_weights)
+dist = CipherKeys(alphabet, ciphertext, ngram_freqs, ngram_weights)
 best_guess, aux_data = simulated_annealing(dist, rng)
-print(textwrap.fill(dist.decrypt(best_guess), width=85))
+for ad in aux_data:
+    iter_str = f"{ad['i']}:".ljust(7)
+    sol_str = f"{dist.decrypt(ad['sol'])[:50]} [...] "
+    temp_str = f"(Temp: {ad['temp']:.3f})"
+    print(iter_str + sol_str + temp_str)
 ```
 
 Lo and behold, it's the first paragraph of the job description!
+
+```{python}
+print(textwrap.fill(dist.decrypt(best_guess), width=85))
+```
 
 ## References
