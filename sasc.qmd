@@ -15,7 +15,7 @@ toc: true
 
 ## Simulated Annealing
 
-The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is designed to find near-optimal solutions in complex search spaces like that of the [travelling salesman problem](https://en.wikipedia.org/wiki/Travelling_salesman_problem). The algorithm is inspired by the physical process of annealing in metallurgy, whereby a material is heated and then slowly cooled to reach a low-energy, stable state.
+The simulated annealing algorithm introduced by @kirkpatrickOptimizationSimulatedAnnealing1983 is designed to find near-optimal solutions in complex search spaces. The algorithm is inspired by the physical process of annealing in metallurgy, whereby a material is heated and then slowly cooled to reach a low-energy, stable state. It is particularly useful for optimisation problems with combinatorially large, discrete search spaces like that of the travelling salesman problem [@cernyThermodynamicalApproachTraveling1985].
 
 ### The Algorithm
 
