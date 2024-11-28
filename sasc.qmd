@@ -112,14 +112,11 @@ def simulated_annealing(
         # Compute the difference in log probabilities
         delta_log_prob = proposed_log_prob - log_prob
 
-        # Calculate acceptance probability (avoiding overflow error)
-        try:
-            acceptance_prob = math.exp(delta_log_prob / temp)
-        except OverflowError:
-            acceptance_prob = 1.0
-
         # Accept or reject the new solution based on the acceptance probability
-        if rng.random() < min(1, acceptance_prob):
+        if delta_log_prob > 0:
+            log_prob = proposed_log_prob
+            solution = proposed_solution
+        elif rng.random() < math.exp(delta_log_prob / temp):
             log_prob = proposed_log_prob
             solution = proposed_solution
 
